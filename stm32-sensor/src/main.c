@@ -44,6 +44,13 @@ static volatile uint16_t joystick = 0;   // latest reading, set by main
 static volatile uint8_t message[3];      // what we'll send
 static volatile uint8_t next = 0;        // which byte is next
 static volatile uint8_t led = 0;         // the ESP32's order: 1 = on, 0 = off
+static volatile uint32_t ms = 0;          // milliseconds since we started
+static volatile uint32_t last_order = 0;  // when the last order came in
+
+// The chip runs this by itself, 1000 times a second.
+void SysTick_Handler(void) {
+    ms++;
+}
 
 void I2C1_EV_IRQHandler(void) {
     uint32_t sr1 = I2C1->SR1;                // what happened?
@@ -57,7 +64,7 @@ void I2C1_EV_IRQHandler(void) {
         (void)I2C1->SR2;                     // tell the hardware to go ahead
         return;
     }
-    if (sr1 & I2C_SR1_RXNE)  { led = (uint8_t)I2C1->DR; }   // an order came in
+    if (sr1 & I2C_SR1_RXNE)  { led = (uint8_t)I2C1->DR; last_order = ms; }
     if (sr1 & I2C_SR1_TXE)   { I2C1->DR = (next < 3) ? message[next++] : 0; }
     if (sr1 & I2C_SR1_STOPF) { I2C1->CR1 |= I2C_CR1_PE; }
 }
@@ -80,13 +87,14 @@ int main(void) {
     GPIOA->CRL |=  (0x8u << 0);
     GPIOA->ODR &= ~(1u << 0);     // pull it DOWN, so not pressed = 0
 
-        adc_init();
+    adc_init();
     i2c_init();
-
+    SysTick_Config(8000000 / 1000);
         while (1) {
         joystick = adc_read();         // measure and share
-
-        if (led == 1) {                // do what the ESP32 said
+        // Light on only if we were told to, and the order is still fresh.
+        uint32_t last = last_order;
+        if (led == 1 && ms - last < 1000) {
             GPIOB->BSRR = (1u << 2);
         } else {
             GPIOB->BRR = (1u << 2);
