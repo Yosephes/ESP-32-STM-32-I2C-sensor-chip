@@ -1,22 +1,24 @@
 #include "stm32f1xx.h"
 
 int main(void) {
-    // Wake up port B. Everything on the chip starts switched off.
-    RCC->APB2ENR |= RCC_APB2ENR_IOPBEN;
+    // Wake up port A (button) and port B (LED).
+    RCC->APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_IOPBEN;
 
-    // Make pin B2 an output. Each pin has 4 settings bits; B2's start at bit 8.
-    GPIOB->CRL &= ~(0xFu << 8);   // clear the 4 bits
-    GPIOB->CRL |=  (0x2u << 8);   // 0010 = output
+    // PB2: output, for the LED.
+    GPIOB->CRL &= ~(0xFu << 8);
+    GPIOB->CRL |=  (0x2u << 8);
 
-    // Set pin B2 HIGH, which lights the LED.
-    GPIOB->BSRR = (1u << 2);
+    // PA0: input with a pull resistor, for the button.
+    GPIOA->CRL &= ~(0xFu << 0);
+    GPIOA->CRL |=  (0x8u << 0);
+    GPIOA->ODR &= ~(1u << 0);     // pull it DOWN, so not pressed = 0
 
-        while (1) {
-        // Flip bit 2: on becomes off, off becomes on.
-        GPIOB->ODR ^= (1u << 2);
-
-        // Count to 200,000 to waste time, so your eyes can see it.
-        for (volatile int i = 0; i < 200000; i++) {
+    while (1) {
+        // Look at bit 0 only. Pressed = 1.
+        if (GPIOA->IDR & (1u << 0)) {
+            GPIOB->BSRR = (1u << 2);   // LED on
+        } else {
+            GPIOB->BRR = (1u << 2);    // LED off
         }
     }
 }
