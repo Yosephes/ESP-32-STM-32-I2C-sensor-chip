@@ -11,7 +11,12 @@ int main(void) {
     // Set pin B2 HIGH, which lights the LED.
     GPIOB->BSRR = (1u << 2);
 
-    while (1) {
-        // Stay here forever. The LED stays on.
+        while (1) {
+        // Flip bit 2: on becomes off, off becomes on.
+        GPIOB->ODR ^= (1u << 2);
+
+        // Count to 200,000 to waste time, so your eyes can see it.
+        for (volatile int i = 0; i < 200000; i++) {
+        }
     }
 }
