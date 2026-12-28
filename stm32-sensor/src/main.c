@@ -20,6 +20,40 @@ static uint16_t adc_read(void) {
     return (uint16_t)ADC1->DR;           // hand back the result
 }
 
+#define MY_ADDRESS 0x42
+#define MY_ID      0xA5
+
+static void i2c_init(void) {
+    // B6 and B7: hand them to the I2C hardware (0xE = open-drain).
+    GPIOB->CRL &= ~(0xFFu << 24);
+    GPIOB->CRL |=  (0xEEu << 24);
+
+    RCC->APB1ENR |= RCC_APB1ENR_I2C1EN;          // wake up I2C
+    I2C1->CR1 = I2C_CR1_SWRST;                   // reset it
+    I2C1->CR1 = 0;
+    I2C1->CR2 = 8 | I2C_CR2_ITEVTEN | I2C_CR2_ITBUFEN | I2C_CR2_ITERREN;
+    I2C1->OAR1 = (1u << 14) | (MY_ADDRESS << 1); // our address
+    I2C1->CR1 = I2C_CR1_PE;                      // switch on
+    I2C1->CR1 |= I2C_CR1_ACK;                    // answer when called
+
+    NVIC_EnableIRQ(I2C1_EV_IRQn);                // allow the interrupts
+    NVIC_EnableIRQ(I2C1_ER_IRQn);
+}
+
+// The chip runs this by itself when something happens on I2C.
+void I2C1_EV_IRQHandler(void) {
+    uint32_t sr1 = I2C1->SR1;                    // what happened?
+
+    if (sr1 & I2C_SR1_ADDR)  { (void)I2C1->SR2; }           // we were called
+    if (sr1 & I2C_SR1_RXNE)  { (void)I2C1->DR; }            // byte came in: ignore it
+    if (sr1 & I2C_SR1_TXE)   { I2C1->DR = MY_ID; }          // send our ID
+    if (sr1 & I2C_SR1_STOPF) { I2C1->CR1 |= I2C_CR1_PE; }   // conversation over
+}
+
+// Runs when the ESP32 says "that's enough". It's normal, so just clear it.
+void I2C1_ER_IRQHandler(void) {
+    I2C1->SR1 &= ~(I2C_SR1_AF | I2C_SR1_BERR | I2C_SR1_ARLO | I2C_SR1_OVR);
+}
 
 int main(void) {
     // Wake up port A (button) and port B (LED).
@@ -34,14 +68,17 @@ int main(void) {
     GPIOA->CRL |=  (0x8u << 0);
     GPIOA->ODR &= ~(1u << 0);     // pull it DOWN, so not pressed = 0
 
-    adc_init();
+        adc_init();
+    i2c_init();
 
     while (1) {
-        // Look at bit 0 only. Pressed = 1.
-        if (GPIOA->IDR & (1u << 0)) {
-            GPIOB->BSRR = (1u << 2);   // LED on
-        } else {
-            GPIOB->BRR = (1u << 2);    // LED off
+        // Read the joystick: 0 to 4095.
+        uint16_t x = adc_read();       // measure once, use it twice
+        if (x > 3000) {
+            GPIOB->BSRR = (1u << 2);   // on
+        } else if (x < 2800) {
+            GPIOB->BRR = (1u << 2);    // off
         }
+        // Between 2800 and 3000: do nothing, so the light stays as it was.
     }
 }
