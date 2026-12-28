@@ -40,14 +40,25 @@ static void i2c_init(void) {
     NVIC_EnableIRQ(I2C1_ER_IRQn);
 }
 
-// The chip runs this by itself when something happens on I2C.
-void I2C1_EV_IRQHandler(void) {
-    uint32_t sr1 = I2C1->SR1;                    // what happened?
+static volatile uint16_t joystick = 0;   // latest reading, set by main
+static volatile uint8_t message[3];      // what we'll send
+static volatile uint8_t next = 0;        // which byte is next
 
-    if (sr1 & I2C_SR1_ADDR)  { (void)I2C1->SR2; }           // we were called
-    if (sr1 & I2C_SR1_RXNE)  { (void)I2C1->DR; }            // byte came in: ignore it
-    if (sr1 & I2C_SR1_TXE)   { I2C1->DR = MY_ID; }          // send our ID
-    if (sr1 & I2C_SR1_STOPF) { I2C1->CR1 |= I2C_CR1_PE; }   // conversation over
+void I2C1_EV_IRQHandler(void) {
+    uint32_t sr1 = I2C1->SR1;                // what happened?
+
+    if (sr1 & I2C_SR1_ADDR) {                // we were called
+        uint16_t x = joystick;
+        message[0] = MY_ID;
+        message[1] = (uint8_t)(x >> 8);      // top half
+        message[2] = (uint8_t)(x & 0xFF);    // bottom half
+        next = 0;                            // start from the first byte
+        (void)I2C1->SR2;                     // tell the hardware to go ahead
+        return;
+    }
+    if (sr1 & I2C_SR1_RXNE)  { (void)I2C1->DR; }
+    if (sr1 & I2C_SR1_TXE)   { I2C1->DR = (next < 3) ? message[next++] : 0; }
+    if (sr1 & I2C_SR1_STOPF) { I2C1->CR1 |= I2C_CR1_PE; }
 }
 
 // Runs when the ESP32 says "that's enough". It's normal, so just clear it.
@@ -74,6 +85,7 @@ int main(void) {
     while (1) {
         // Read the joystick: 0 to 4095.
         uint16_t x = adc_read();       // measure once, use it twice
+        joystick = x;
         if (x > 3000) {
             GPIOB->BSRR = (1u << 2);   // on
         } else if (x < 2800) {

@@ -24,14 +24,21 @@ void app_main(void) {
     i2c_master_dev_handle_t stm32;
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &device_config, &stm32));
 
+    int count = 0;
     while (1) {
-        uint8_t id = 0;
-        // Ask for 1 byte. &id means "put the answer in id".
-        if (i2c_master_receive(stm32, &id, 1, 100) == ESP_OK) {
-            printf("STM32 answered! ID = 0x%02X\n", id);
+        uint8_t data[3] = {0};
+        esp_err_t result = i2c_master_receive(stm32, data, 3, 100);
+        count++;
+
+        if (result == ESP_OK && data[0] == 0xA5) {
+            int joystick = (data[1] << 8) | data[2];   // join the two halves
+            printf("%d: Joystick: %d\n", count, joystick);
         } else {
-            printf("No answer from the STM32\n");
+            // Show exactly what went wrong, then restart the I2C bus.
+            printf("%d: %s, bytes %02X %02X %02X\n", count,
+                   esp_err_to_name(result), data[0], data[1], data[2]);
+            i2c_master_bus_reset(bus);
         }
-        vTaskDelay(pdMS_TO_TICKS(1000));   // wait 1 second
+        vTaskDelay(pdMS_TO_TICKS(200));   // 5 times a second
     }
 }
