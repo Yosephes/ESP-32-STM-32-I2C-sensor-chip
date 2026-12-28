@@ -32,7 +32,11 @@ void app_main(void) {
 
         if (result == ESP_OK && data[0] == 0xA5) {
             int joystick = (data[1] << 8) | data[2];   // join the two halves
-            printf("%d: Joystick: %d\n", count, joystick);
+                        // Decide: light on only when the stick is near the low end.
+            uint8_t led = (joystick < 1000) ? 1 : 0;
+            esp_err_t sent = i2c_master_transmit(stm32, &led, 1, 100);
+            printf("%d: Joystick: %d  LED: %d  (%s)\n",
+                   count, joystick, led, esp_err_to_name(sent));
         } else {
             // Show exactly what went wrong, then restart the I2C bus.
             printf("%d: %s, bytes %02X %02X %02X\n", count,

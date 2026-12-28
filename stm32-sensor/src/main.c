@@ -43,6 +43,7 @@ static void i2c_init(void) {
 static volatile uint16_t joystick = 0;   // latest reading, set by main
 static volatile uint8_t message[3];      // what we'll send
 static volatile uint8_t next = 0;        // which byte is next
+static volatile uint8_t led = 0;         // the ESP32's order: 1 = on, 0 = off
 
 void I2C1_EV_IRQHandler(void) {
     uint32_t sr1 = I2C1->SR1;                // what happened?
@@ -56,7 +57,7 @@ void I2C1_EV_IRQHandler(void) {
         (void)I2C1->SR2;                     // tell the hardware to go ahead
         return;
     }
-    if (sr1 & I2C_SR1_RXNE)  { (void)I2C1->DR; }
+    if (sr1 & I2C_SR1_RXNE)  { led = (uint8_t)I2C1->DR; }   // an order came in
     if (sr1 & I2C_SR1_TXE)   { I2C1->DR = (next < 3) ? message[next++] : 0; }
     if (sr1 & I2C_SR1_STOPF) { I2C1->CR1 |= I2C_CR1_PE; }
 }
@@ -82,15 +83,13 @@ int main(void) {
         adc_init();
     i2c_init();
 
-    while (1) {
-        // Read the joystick: 0 to 4095.
-        uint16_t x = adc_read();       // measure once, use it twice
-        joystick = x;
-        if (x > 3000) {
-            GPIOB->BSRR = (1u << 2);   // on
-        } else if (x < 2800) {
-            GPIOB->BRR = (1u << 2);    // off
+        while (1) {
+        joystick = adc_read();         // measure and share
+
+        if (led == 1) {                // do what the ESP32 said
+            GPIOB->BSRR = (1u << 2);
+        } else {
+            GPIOB->BRR = (1u << 2);
         }
-        // Between 2800 and 3000: do nothing, so the light stays as it was.
     }
 }
